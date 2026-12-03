@@ -227,6 +227,7 @@ async fn show_notification(
 #[cfg(target_os = "windows")]
 fn request_windows_location() -> Result<DesktopLocation, String> {
     use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator, PositionAccuracy};
+    use windows::Foundation::TimeSpan;
 
     let access = Geolocator::RequestAccessAsync()
         .map_err(|e| e.to_string())?
@@ -242,8 +243,14 @@ fn request_windows_location() -> Result<DesktopLocation, String> {
         .SetDesiredAccuracy(PositionAccuracy::High)
         .map_err(|e| e.to_string())?;
 
+    const TICKS_PER_SECOND: i64 = 10_000_000;
     let position = geolocator
-        .GetGeopositionAsync()
+        .GetGeopositionAsyncWithAgeAndTimeout(
+            TimeSpan::default(),
+            TimeSpan {
+                Duration: 30 * TICKS_PER_SECOND,
+            },
+        )
         .map_err(|e| e.to_string())?
         .get()
         .map_err(|e| e.to_string())?;
@@ -284,7 +291,27 @@ async fn open_location_settings() -> Result<(), String> {
         return Ok(());
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let attempts: &[(&str, &[&str])] = &[
+            ("gnome-control-center", &["privacy", "location"]),
+            ("gnome-control-center", &["privacy"]),
+            ("systemsettings", &["kcm_geolocation"]),
+            ("xdg-open", &["settings://privacy/location"]),
+        ];
+
+        let mut last_error = String::from("unsupported");
+        for (command, args) in attempts {
+            match std::process::Command::new(command).args(*args).spawn() {
+                Ok(_) => return Ok(()),
+                Err(error) => last_error = error.to_string(),
+            }
+        }
+
+        return Err(last_error);
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         Err("unsupported".to_string())
     }
@@ -358,12 +385,6 @@ pub fn run() {
         .manage(Mutex::new(SchedulerState::default()))
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
-        }))
         .invoke_handler(tauri::generate_handler![
             show_notification,
             hide_notification,
@@ -372,6 +393,14 @@ pub fn run() {
             open_location_settings,
             configure_scheduler
         ]);
+
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }));
 
     #[cfg(not(feature = "store"))]
     let builder = builder
@@ -384,6 +413,23 @@ pub fn run() {
     builder
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
+
+            #[cfg(target_os = "linux")]
+            window.with_webview(|webview| {
+                use webkit2gtk::glib::ObjectExt;
+                use webkit2gtk::{
+                    GeolocationPermissionRequest, PermissionRequestExt, WebViewExt,
+                };
+
+                webview.inner().connect_permission_request(|_, request| {
+                    if request.is::<GeolocationPermissionRequest>() {
+                        request.allow();
+                        return true;
+                    }
+
+                    false
+                });
+            })?;
 
             // Hide to tray instead of closing
             let window_clone = window.clone();

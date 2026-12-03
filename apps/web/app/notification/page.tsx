@@ -5,13 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { calculateZekrDuration } from "@/lib/azkarUtils";
 import { HtmlContent } from "@/components/HtmlContent";
+import { cn } from "@/lib/utils";
 import {
   loadSettings,
   DEFAULT_SETTINGS,
   markPrayerAsPrayed,
 } from "@/lib/notificationScheduler";
 import { Check } from "lucide-react";
-import { dirForLanguage } from "@/i18n/locale";
 
 interface NotificationAction {
   type: "markPrayerPrayed";
@@ -40,6 +40,10 @@ type WindowWithNotif = Window & {
 
 const DEFAULT_DURATION = 3000;
 
+function getTextDirection(text: string): "rtl" | "ltr" {
+  return /[\u0600-\u06ff]/.test(text) ? "rtl" : "ltr";
+}
+
 export default function NotificationPage() {
   const [data, setData] = useState<NotificationData | null>(null);
   const [progress, setProgress] = useState(100);
@@ -49,13 +53,11 @@ export default function NotificationPage() {
       return {
         appearance: s.appearance || DEFAULT_SETTINGS.appearance,
         durationFactor: s.durationFactor ?? DEFAULT_SETTINGS.durationFactor,
-        language: s.language ?? DEFAULT_SETTINGS.language,
       };
     }
     return {
       appearance: DEFAULT_SETTINGS.appearance,
       durationFactor: DEFAULT_SETTINGS.durationFactor,
-      language: DEFAULT_SETTINGS.language,
     };
   });
 
@@ -128,11 +130,6 @@ export default function NotificationPage() {
 
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
-    document.documentElement.setAttribute(
-      "dir",
-      dirForLanguage(settings.language),
-    );
-    document.body.setAttribute("dir", "rtl");
     win.__showNotification = (title, body, duration, action) => {
       trigger(title, body, duration, action);
     };
@@ -158,7 +155,7 @@ export default function NotificationPage() {
       }
       delete win.__showNotification;
     };
-  }, [settings.language, trigger]);
+  }, [trigger]);
 
   useEffect(() => {
     if (!data || !cardRef.current) return;
@@ -172,7 +169,6 @@ export default function NotificationPage() {
       setSettings({
         appearance: s.appearance || DEFAULT_SETTINGS.appearance,
         durationFactor: s.durationFactor ?? DEFAULT_SETTINGS.durationFactor,
-        language: s.language ?? DEFAULT_SETTINGS.language,
       });
     };
     window.addEventListener("storage", handleStorage);
@@ -207,28 +203,48 @@ export default function NotificationPage() {
     [data, hideWindow],
   );
 
-  if (!data) return null;
-
   const bgColor =
     settings.appearance.backgroundColor +
     Math.round((settings.appearance.opacity ?? 100) * 2.55)
       .toString(16)
       .padStart(2, "0");
+  const bodyStyle = useMemo(
+    () => ({
+      color: settings.appearance.textColor,
+      background: bgColor,
+    }),
+    [bgColor, settings.appearance.textColor],
+  );
+  const badgeStyle = useMemo(
+    () => ({
+      backgroundColor: settings.appearance.headerBgColor + "30",
+      borderColor: settings.appearance.headerBgColor + "30",
+      color: settings.appearance.headerBgColor,
+    }),
+    [settings.appearance.headerBgColor],
+  );
+  if (!data) return null;
+
+  const titleDirection = getTextDirection(data.title);
+  const bodyDirection = getTextDirection(data.body);
 
   return (
     <div
       ref={cardRef}
-      dir="rtl"
       className={`flex flex-col z-10 pointer-events-auto select-none rounded-xl cursor-pointer overflow-hidden transition-all duration-200 active:scale-[0.98]`}
       onClick={hideWindow}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
       <header
+        dir={titleDirection}
         className="flex items-center rounded-t-xl justify-between px-4 py-2"
         style={{ backgroundColor: settings.appearance.headerBgColor }}
       >
-        <span className="text-sm font-bold pointer-events-none">
+        <span
+          lang={titleDirection === "rtl" ? "ar" : "en"}
+          className="text-sm font-bold pointer-events-none"
+        >
           {data.title}
         </span>
 
@@ -241,14 +257,16 @@ export default function NotificationPage() {
 
       <HtmlContent
         content={data.body}
-        dir="rtl"
-        className="p-4 pointer-events-none arabic-text leading-8! w-full whitespace-pre-line text-base flex-1"
-        style={{ color: settings.appearance.textColor, background: bgColor }}
-        badgeStyle={{
-          backgroundColor: settings.appearance.headerBgColor + "30",
-          borderColor: settings.appearance.headerBgColor + "30",
-          color: settings.appearance.headerBgColor,
-        }}
+        dir={bodyDirection}
+        lang={bodyDirection === "rtl" ? "ar" : "en"}
+        className={cn(
+          "p-4 pointer-events-none leading-8! w-full whitespace-pre-line flex-1",
+          bodyDirection === "rtl"
+            ? "arabic-text text-right text-base"
+            : "font-sans text-left text-[0.95rem]",
+        )}
+        style={bodyStyle}
+        badgeStyle={badgeStyle}
         badgeClassName="inline-flex items-center justify-center text-sm font-bold rounded-full w-6 h-6 align-middle font-serif border"
       />
 

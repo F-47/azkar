@@ -1,27 +1,30 @@
-'use client'
+"use client";
 
-import { useEffect, useSyncExternalStore } from 'react'
-import { useRouter } from '@/i18n/navigation'
-import { type Language } from '@/i18n/locale'
-import { isTauri } from '@/lib/tauri'
-import { useLocale } from 'next-intl'
+import { isTauri } from "@/lib/tauri";
+import { localizedPath } from "@/lib/i18n/routes";
+import { useLocale } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useEffect, useSyncExternalStore } from "react";
 
-export default function AzkarLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter()
-  const language = useLocale() as Language
-  const allowed = useSyncExternalStore(
-    () => () => {},
-    isTauri,
-    () => false,
-  )
+const subscribe = () => () => {};
+const getServerSnapshot = () => false;
+
+export default function AzkarLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const locale = useLocale();
+  const allowed = useSyncExternalStore(subscribe, isTauri, getServerSnapshot);
 
   useEffect(() => {
-    if (!isTauri()) {
-      router.replace('/', { locale: language })
+    if (!allowed) {
+      router.replace(localizedPath(locale, "/"));
     }
-  }, [language, router])
+  }, [allowed, locale, router]);
 
-  if (!allowed) return null
+  if (!allowed) return null;
 
-  return <>{children}</>
+  return <>{children}</>;
 }

@@ -10,15 +10,8 @@ import {
   type PrayerCalculationSettings,
 } from "@/lib/prayerTimes";
 import type { Category, Zekr } from "@/types";
-import {
-  loadLanguage,
-  normalizeLanguage,
-  saveLanguage,
-  type Language,
-} from "@/i18n/locale";
-import { createTranslator } from "next-intl";
-import arMessages from "@/messages/ar.json";
-import enMessages from "@/messages/en.json";
+import { plainT } from "@/lib/i18n/plainMessages";
+import { getSavedLocale } from "@/lib/i18n/locale";
 import { isTauri, sendAzkarNotification } from "./tauri";
 
 const SETTINGS_KEY = "azkar-notification-settings";
@@ -49,11 +42,14 @@ export interface PrayerReminderSettings {
   repeatMinutes: number;
 }
 
+export type NotificationTextMode = "arabic" | "transliteration";
+
 export interface NotificationSettings {
   enabled: boolean;
+  showTransliteration: boolean;
+  notificationTextMode: NotificationTextMode;
   intervalMinutes: number;
   category: Category | "both";
-  language: Language;
   usePrayerTimes: boolean;
   prayerTimes: PrayerCalculationSettings;
   prayerReminders: PrayerReminderSettings;
@@ -63,9 +59,10 @@ export interface NotificationSettings {
 
 export const DEFAULT_SETTINGS: NotificationSettings = {
   enabled: true,
+  showTransliteration: true,
+  notificationTextMode: "arabic",
   intervalMinutes: 5,
   category: "both",
-  language: "ar",
   usePrayerTimes: true,
   prayerTimes: DEFAULT_PRAYER_SETTINGS,
   prayerReminders: {
@@ -88,24 +85,6 @@ const FALLBACK_PRAYER_WINDOWS = {
   morning: { start: "04:30", end: "11:59" },
   evening: { start: "15:30", end: "04:29" },
 };
-
-const notificationMessages = {
-  ar: arMessages,
-  en: enMessages,
-} as const;
-
-type NotificationTranslationKey = keyof typeof arMessages;
-
-function getNotificationTranslator(language: Language) {
-  const locale = normalizeLanguage(language);
-  return createTranslator({
-    locale,
-    messages: notificationMessages[locale],
-  }) as (
-    key: NotificationTranslationKey,
-    params?: Record<string, string | number>,
-  ) => string;
-}
 
 function getPrayerWindows(): { morning: TimeWindow; evening: TimeWindow } {
   const coords = loadCoords();
@@ -141,6 +120,12 @@ function normalizePrayerRepeatMinutes(value: number): number {
   );
 }
 
+function normalizeNotificationTextMode(
+  value: unknown,
+): NotificationTextMode {
+  return value === "transliteration" ? "transliteration" : "arabic";
+}
+
 export function normalizeNotificationIntervalMinutes(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_SETTINGS.intervalMinutes;
 
@@ -169,10 +154,12 @@ export function loadSettings(): NotificationSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      notificationTextMode: normalizeNotificationTextMode(
+        parsed.notificationTextMode,
+      ),
       intervalMinutes: normalizeNotificationIntervalMinutes(
         parsed.intervalMinutes ?? DEFAULT_SETTINGS.intervalMinutes,
       ),
-      language: normalizeLanguage(parsed.language),
       prayerTimes: normalizePrayerSettings(parsed.prayerTimes),
       prayerReminders,
       appearance: {
@@ -187,7 +174,6 @@ export function loadSettings(): NotificationSettings {
 
 export function saveSettings(settings: NotificationSettings): void {
   if (typeof window === "undefined") return;
-  saveLanguage(settings.language);
   localStorage.setItem(
     SETTINGS_KEY,
     JSON.stringify({
@@ -226,8 +212,20 @@ function getEffectiveCategory(
 
 const QUEUE_KEY = "azkar-shuffled-queue";
 
-function getNextFromQueue(category: Category | "both"): Zekr | null {
-  const pool = getNotificationAzkars(category);
+function getEligibleNotificationAzkars(
+  category: Category | "both",
+  mode: NotificationTextMode,
+): Zekr[] {
+  const azkars = getNotificationAzkars(category);
+  if (mode === "arabic") return azkars;
+  return azkars.filter((zekr) => !!zekr.transliteration?.trim());
+}
+
+function getNextFromQueue(
+  category: Category | "both",
+  mode: NotificationTextMode,
+): Zekr | null {
+  const pool = getEligibleNotificationAzkars(category, mode);
   if (!pool.length) return null;
 
   if (typeof window === "undefined") return pool[0];
@@ -235,7 +233,8 @@ function getNextFromQueue(category: Category | "both"): Zekr | null {
   const stored = localStorage.getItem(QUEUE_KEY);
   const queues: Record<string, number[]> = stored ? JSON.parse(stored) : {};
 
-  let queue = queues[category] || [];
+  const queueKey = `${category}:${mode}`;
+  let queue = queues[queueKey] || [];
 
   // Filter queue to only include IDs currently in the pool (in case settings changed)
   const poolIds = new Set(pool.map((z) => z.id));
@@ -247,33 +246,38 @@ function getNextFromQueue(category: Category | "both"): Zekr | null {
   }
 
   const id = queue.shift()!;
-  queues[category] = queue;
+  queues[queueKey] = queue;
 
   localStorage.setItem(QUEUE_KEY, JSON.stringify(queues));
 
   return pool.find((z) => z.id === id) || pool[0];
 }
 
-function pickRandomZekr(category: Category | "both") {
-  return getNextFromQueue(category);
+function pickRandomZekr(
+  category: Category | "both",
+  mode: NotificationTextMode,
+) {
+  return getNextFromQueue(category, mode);
 }
 
 function categoryTitle(category: Category | "both"): string {
-  const language = loadLanguage();
-  const t = getNotificationTranslator(language);
-  if (category === "morning") return t("morningAzkar");
-  if (category === "evening") return t("eveningAzkar");
-  return t("appName");
+  if (category === "morning") return plainT("notifications.morning");
+  if (category === "evening") return plainT("notifications.evening");
+  if (category === "both") return plainT("notifications.azkar");
+  if (category === "morning") return "أذكار الصباح";
+  if (category === "evening") return "أذكار المساء";
+  return "أذكار";
 }
 
 export function pickRandomZekrForTest(
   category: Category | "both",
+  mode: NotificationTextMode,
 ): { title: string; text: string } | null {
-  const zekr = pickRandomZekr(category);
+  const zekr = pickRandomZekr(category, mode);
   if (!zekr) return null;
   return {
     title: categoryTitle(zekr.category),
-    text: formatForNotification(zekr.text),
+    text: getNotificationBody(zekr, mode),
   };
 }
 
@@ -281,31 +285,23 @@ function formatForNotification(text: string): string {
   return text.trim();
 }
 
+function getNotificationBody(
+  zekr: Zekr,
+  mode: NotificationTextMode,
+): string {
+  const text = mode === "transliteration" ? zekr.transliteration : zekr.text;
+  return formatForNotification(text ?? "");
+}
+
 const reminderPrayers: Array<{
   value: Exclude<PrayerName, "sunrise">;
-  label: string;
 }> = [
-  { value: "fajr", label: "الفجر" },
-  { value: "dhuhr", label: "الظهر" },
-  { value: "asr", label: "العصر" },
-  { value: "maghrib", label: "المغرب" },
-  { value: "isha", label: "العشاء" },
+  { value: "fajr" },
+  { value: "dhuhr" },
+  { value: "asr" },
+  { value: "maghrib" },
+  { value: "isha" },
 ];
-
-const englishPrayerLabels: Record<Exclude<PrayerName, "sunrise">, string> = {
-  fajr: "Fajr",
-  dhuhr: "Dhuhr",
-  asr: "Asr",
-  maghrib: "Maghrib",
-  isha: "Isha",
-};
-
-function prayerLabel(
-  prayer: { value: Exclude<PrayerName, "sunrise">; label: string },
-  language: Language,
-): string {
-  return language === "en" ? englishPrayerLabels[prayer.value] : prayer.label;
-}
 
 function parseTodayTime(time: string): Date {
   return parseTimeOnDate(time, new Date());
@@ -353,27 +349,34 @@ export function markPrayerAsPrayed(prayer: string): void {
   savePrayerReminderLog(log);
 }
 
-function formatArabicCount(
-  count: number,
-  singular: string,
-  dual: string,
-  plural: string,
-): string {
-  if (count === 1) return singular;
-  if (count === 2) return dual;
-  return `${count} ${count >= 3 && count <= 10 ? plural : singular}`;
+function formatCount(count: number, unit: "Hour" | "Minute"): string {
+  const locale = getSavedLocale();
+  const singularKey = `notifications.${unit.toLowerCase()}`;
+  const pluralKey = `notifications.${unit.toLowerCase()}s`;
+
+  if (locale === "ar") {
+    if (count === 1) return plainT(singularKey);
+    if (count === 2) return plainT(`notifications.two${unit}s`);
+
+    const formattedCount = new Intl.NumberFormat(locale).format(count);
+    if (count >= 3 && count <= 10) {
+      return plainT(pluralKey, { count: formattedCount });
+    }
+    return `${formattedCount} ${plainT(singularKey)}`;
+  }
+
+  const formattedCount = new Intl.NumberFormat(locale).format(count);
+  return plainT(count === 1 ? singularKey : pluralKey, {
+    count: formattedCount,
+  });
 }
 
 function formatHourCount(hours: number): string {
-  if (loadLanguage() === "en") return `${hours} ${hours === 1 ? "hour" : "hours"}`;
-  return formatArabicCount(hours, "ساعة", "ساعتين", "ساعات");
+  return formatCount(hours, "Hour");
 }
 
 function formatMinuteCount(minutes: number): string {
-  if (loadLanguage() === "en") {
-    return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
-  }
-  return formatArabicCount(minutes, "دقيقة", "دقيقتين", "دقائق");
+  return formatCount(minutes, "Minute");
 }
 
 function formatRemainingPrayerTime(ms: number): string {
@@ -384,15 +387,16 @@ function formatRemainingPrayerTime(ms: number): string {
 
   if (hours <= 0) return formatMinuteCount(totalMinutes);
   if (minutes === 0) return hourText;
-  return `${hourText} و ${formatMinuteCount(minutes)}`;
+  return new Intl.ListFormat(getSavedLocale(), {
+    style: "long",
+    type: "conjunction",
+  }).format([hourText, formatMinuteCount(minutes)]);
 }
 
 async function maybeSendPrayerReminders(
   settings: NotificationSettings,
 ): Promise<boolean> {
   const reminderSettings = settings.prayerReminders;
-  const language = settings.language ?? loadLanguage();
-  const t = getNotificationTranslator(language);
   if (!reminderSettings.enabled) return false;
 
   const coords = loadCoords();
@@ -453,11 +457,11 @@ async function maybeSendPrayerReminders(
       nowMs < prayerMs &&
       !log[beforeKey]
     ) {
-      const label = prayerLabel(prayer, language);
+      const prayerName = plainT(`prayer.names.${prayer.value}`);
       await sendAzkarNotification(
-        t("prayerBeforeTitle", { prayer: label }),
-        t("prayerBeforeBody", {
-          time: formatMinuteCount(reminderSettings.beforeMinutes),
+        plainT("notifications.prayerBeforeTitle", { prayer: prayerName }),
+        plainT("notifications.prayerBeforeBody", {
+          duration: formatMinuteCount(reminderSettings.beforeMinutes),
         }),
         undefined,
         "prayer",
@@ -465,6 +469,7 @@ async function maybeSendPrayerReminders(
       log[beforeKey] = nowMs;
       changed = true;
       sentNotification = true;
+      continue;
     }
 
     if (
@@ -473,16 +478,17 @@ async function maybeSendPrayerReminders(
       nowMs < prayerMs + 60 * 1000 &&
       !log[atKey]
     ) {
-      const label = prayerLabel(prayer, language);
+      const prayerName = plainT(`prayer.names.${prayer.value}`);
       await sendAzkarNotification(
-        t("prayerAtTitle", { prayer: label }),
-        t("prayerAtBody"),
+        plainT("notifications.prayerAtTitle", { prayer: prayerName }),
+        plainT("notifications.prayerAtBody"),
         undefined,
         "prayer",
       );
       log[atKey] = nowMs;
       changed = true;
       sentNotification = true;
+      continue;
     }
 
     if (
@@ -494,19 +500,22 @@ async function maybeSendPrayerReminders(
       const lastRepeat = log[repeatKey] ?? prayerMs;
       if (nowMs - lastRepeat >= reminderSettings.repeatMinutes * 60 * 1000) {
         const remainingText = formatRemainingPrayerTime(nextPrayerMs - nowMs);
-        const label = prayerLabel(prayer, language);
+        const prayerName = plainT(`prayer.names.${prayer.value}`);
         await sendAzkarNotification(
-          t("prayerRepeatTitle", { prayer: label }),
-          t("prayerRepeatBody", { time: remainingText }),
+          plainT("notifications.prayerRepeatTitle", { prayer: prayerName }),
+          plainT("notifications.prayerRepeatBody", {
+            duration: remainingText,
+          }),
           {
             type: "markPrayerPrayed",
-            label: t("prayedAlready"),
+            label: plainT("notifications.markPrayed"),
             prayer: prayer.value,
           },
         );
         log[repeatKey] = nowMs;
         changed = true;
         sentNotification = true;
+        continue;
       }
     }
   }
@@ -521,9 +530,14 @@ async function configureRustScheduler(
   if (!isTauri()) return;
   try {
     const azkars = settings.enabled
-      ? getNotificationAzkars(settings.category)
+      ? getEligibleNotificationAzkars(
+          settings.category,
+          settings.notificationTextMode,
+        )
       : [];
-    const texts = azkars.map((z) => formatForNotification(z.text));
+    const texts = azkars.map((z) =>
+      getNotificationBody(z, settings.notificationTextMode),
+    );
     const titles = azkars.map((z) => categoryTitle(z.category));
 
     const { invoke } = await import("@tauri-apps/api/core");
@@ -564,11 +578,14 @@ function stopJsTimer(): void {
 async function sendAzkarFromSettings(settings: NotificationSettings) {
   const effectiveCategory = getEffectiveCategory(settings);
   if (!effectiveCategory) return;
-  const zekr = pickRandomZekr(effectiveCategory);
+  const zekr = pickRandomZekr(
+    effectiveCategory,
+    settings.notificationTextMode,
+  );
   if (!zekr) return;
   await sendAzkarNotification(
     categoryTitle(zekr.category),
-    formatForNotification(zekr.text),
+    getNotificationBody(zekr, settings.notificationTextMode),
   );
 }
 
@@ -625,22 +642,37 @@ function startJsTimer(settings: NotificationSettings): void {
   );
 }
 
+async function silentlyEnsureCoords(): Promise<void> {
+  const { isCoordsStale, loadCoords, requestCoords, requestGpsCoords, saveCoords } =
+    await import("./prayerTimes");
+  const coords = loadCoords();
+
+  if (!coords) {
+    try {
+      const c = await requestCoords();
+      if (c) saveCoords(c);
+    } catch (e) {
+      console.warn("Failed to silently auto-fetch coordinates:", e);
+    }
+    return;
+  }
+
+  if (!isCoordsStale(coords)) return;
+
+  try {
+    const result = await requestGpsCoords();
+    if (result.coords) saveCoords(result.coords);
+  } catch (e) {
+    console.warn("Failed to silently refresh coordinates:", e);
+  }
+}
+
 export async function startScheduler(): Promise<void> {
   stopJsTimer();
   const settings = loadSettings();
 
   if (settings.enabled && settings.usePrayerTimes) {
-    const { loadCoords, requestCoords, saveCoords } =
-      await import("./prayerTimes");
-    const coords = loadCoords();
-    if (!coords) {
-      try {
-        const c = await requestCoords();
-        if (c) saveCoords(c);
-      } catch (e) {
-        console.warn("Failed to silently auto-fetch coordinates:", e);
-      }
-    }
+    void silentlyEnsureCoords();
   }
 
   if (isTauri() && !settings.usePrayerTimes) {

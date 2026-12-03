@@ -42,7 +42,16 @@ Each build is packaged natively for its target system to ensure proper performan
 <img src="screenshots/3.png" width="48%" />
 <img src="screenshots/4.png" width="48%" />
 
-<img src="screenshots/5.png" width="35%" />
+<img src="screenshots/5.png" width="48%" />
+<img src="screenshots/6.png" width="48%" />
+
+<img src="screenshots/7.png" width="48%" />
+<img src="screenshots/8.png" width="48%" />
+
+<img src="screenshots/9.png" width="48%" />
+<img src="screenshots/10.png" width="48%" />
+
+<img src="screenshots/11.png" width="35%" />
 
 </div>
 
@@ -56,7 +65,15 @@ Each build is packaged natively for its target system to ensure proper performan
 - Native Linux packaging (.deb, .rpm, AppImage)
 - System tray background operation
 - Scheduled adhkar reminders (morning & evening)
+- Prayer-time based scheduling with configurable calculation method, madhab, and minute adjustments
+- Prayer reminders before prayer time, at prayer time, and repeated reminders until the next prayer
 - Native desktop notifications
+- Arabic, English, French, and Turkish interface support
+- Latin-letter transliteration on dhikr cards by default, with an option to hide it
+- Arabic-by-default or transliteration-only text for desktop dhikr notifications
+- Adaptive RTL/LTR direction and sizing for notification titles and bodies
+- Locale-prefixed web routes with redirects from the previous paths
+- Saved language switcher with desktop locale synchronization
 - Clean glassmorphic UI with light/dark mode
 - Configurable active hours (no interruptions)
 - Automatic updates via Tauri updater
@@ -69,7 +86,7 @@ Each build is packaged natively for its target system to ensure proper performan
 | Layer    | Technology                    |
 | -------- | ----------------------------- |
 | Core     | Tauri v2                      |
-| Frontend | Next.js 16, React 19          |
+| Frontend | Next.js 16, React 19, next-intl |
 | Styling  | Tailwind CSS 4, Framer Motion |
 
 ---
@@ -103,14 +120,6 @@ sudo apt-get install -f
 
 ```bash id="rpm-install"
 sudo rpm -i azkar.rpm
-```
-
----
-
-### Arch Linux (AUR)
-
-```bash id="aur-install"
-yay -S azkar
 ```
 
 ---
@@ -156,6 +165,12 @@ npm run dev
 
 ```bash id="build"
 npm run build
+```
+
+### Validate Translations
+
+```bash id="validate-i18n"
+npm run validate:i18n --workspace=apps/web
 ```
 
 ---

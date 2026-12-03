@@ -1,11 +1,13 @@
+import { locales, type Locale } from "@/i18n/routing";
+import { getLocaleDirection } from "@/lib/i18n/locale";
 import { DirectionProvider } from "@/components/ui/direction";
-import { routing } from "@/i18n/routing";
-import { NextIntlClientProvider } from "next-intl";
+import { LocaleSync } from "@/components/LocaleSync";
+import { NextIntlClientProvider, hasLocale } from "next-intl";
 import { setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ locale }));
+  return locales.map((locale) => ({ locale }));
 }
 
 export default async function LocaleLayout({
@@ -16,24 +18,19 @@ export default async function LocaleLayout({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-
-  if (!(routing.locales as readonly string[]).includes(locale)) {
-    notFound();
-  }
+  if (!hasLocale(locales, locale)) notFound();
 
   setRequestLocale(locale);
   const messages = (await import(`../../messages/${locale}.json`)).default;
 
-  const direction = locale === "ar" ? "rtl" : "ltr";
-
   return (
-    <NextIntlClientProvider
-      locale={locale}
-      messages={messages}
-      now={new Date(0)}
-      timeZone="UTC"
-    >
-      <DirectionProvider dir={direction}>{children}</DirectionProvider>
+    <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+      <DirectionProvider dir={getLocaleDirection(locale as Locale)}>
+        <div lang={locale} dir={getLocaleDirection(locale as Locale)}>
+          <LocaleSync locale={locale as Locale} />
+          {children}
+        </div>
+      </DirectionProvider>
     </NextIntlClientProvider>
   );
 }

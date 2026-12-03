@@ -1,24 +1,30 @@
 "use client";
 
-import { useMemo, type ComponentPropsWithoutRef } from "react";
 import DOMPurify from "dompurify";
+import { memo, useMemo } from "react";
+
 import { cn } from "@/lib/utils";
 
-interface HtmlContentProps extends ComponentPropsWithoutRef<"p"> {
+const htmlCache = new Map<string, string>();
+
+interface HtmlContentProps {
   content: string;
   className?: string;
   style?: React.CSSProperties;
+  dir?: "rtl" | "ltr";
+  lang?: string;
   badgeClassName?: string;
   badgeStyle?: React.CSSProperties;
 }
 
-export function HtmlContent({
+function HtmlContentBase({
   content,
   className,
   style,
+  dir,
+  lang,
   badgeClassName,
   badgeStyle,
-  ...props
 }: HtmlContentProps) {
   const cleanHtml = useMemo(() => {
     const badgeStyleString = badgeStyle
@@ -30,27 +36,39 @@ export function HtmlContent({
           .join(";")
       : "";
 
+    const cacheKey = [content, badgeClassName ?? "", badgeStyleString].join("|");
+    const cached = htmlCache.get(cacheKey);
+    if (cached) return cached;
+
     const processedContent = content.replace(
-      /۝([\u0660-\u0669]+)/g,
+      /\u06dd([\u0660-\u0669]+)/g,
       (match, p1) => {
         return `<span class="${cn(badgeClassName)}" style="${badgeStyleString}">${p1}</span>`;
       },
     );
 
-    if (typeof window === "undefined") return processedContent;
+    if (typeof window === "undefined") {
+      htmlCache.set(cacheKey, processedContent);
+      return processedContent;
+    }
 
-    return DOMPurify.sanitize(processedContent, {
+    const sanitized = DOMPurify.sanitize(processedContent, {
       ALLOWED_TAGS: ["span", "br"],
       ALLOWED_ATTR: ["class", "style"],
     });
+    htmlCache.set(cacheKey, sanitized);
+    return sanitized;
   }, [content, badgeClassName, badgeStyle]);
 
   return (
     <p
-      {...props}
       className={cn(className)}
       style={style}
+      dir={dir}
+      lang={lang}
       dangerouslySetInnerHTML={{ __html: cleanHtml }}
     />
   );
 }
+
+export const HtmlContent = memo(HtmlContentBase);

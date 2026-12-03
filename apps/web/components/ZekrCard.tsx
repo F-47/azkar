@@ -2,33 +2,45 @@
 
 import { HtmlContent } from "@/components/HtmlContent";
 import { Card } from "@/components/ui/card";
-import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { Zekr } from "@/types";
 import { Check, Star } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { memo } from "react";
 
 interface Props {
   zekr: Zekr;
   remaining: number;
+  showTransliteration: boolean;
   onDecrement: (id: number, defaultCount: number) => void;
 }
 
-export default function ZekrCard({ zekr, remaining, onDecrement }: Props) {
-  const t = useTranslations();
+function ZekrCard({
+  zekr,
+  remaining,
+  showTransliteration,
+  onDecrement,
+}: Props) {
   const isDone = remaining === 0;
   const progress =
     zekr.count > 0 ? ((zekr.count - remaining) / zekr.count) * 100 : 100;
+  const t = useTranslations("azkar");
+  const common = useTranslations("common");
 
   return (
     <Card
       className={cn(
-        "group relative border border-white/10 bg-white/5 backdrop-blur-xl transition-all duration-500 p-6 overflow-hidden shadow-[0_0_30px_rgba(59,130,246,0.03)] rounded-2xl",
+        "group relative border border-white/10 bg-white/5 transition-colors duration-200 p-6 overflow-hidden shadow-sm rounded-2xl",
         isDone
           ? "opacity-60 grayscale-[0.3]"
-          : "hover:bg-white/10 hover:scale-[1.01]",
+          : "hover:bg-white/10",
       )}
+      style={{
+        contentVisibility: "auto",
+        containIntrinsicSize: "24rem",
+        contain: "content",
+      }}
     >
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.08),transparent_60%)] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
       <div className="relative z-10 flex flex-col gap-4">
         <HtmlContent
           content={zekr.text}
@@ -38,6 +50,18 @@ export default function ZekrCard({ zekr, remaining, onDecrement }: Props) {
           )}
           badgeClassName="inline-flex items-center justify-center bg-primary/20 text-primary text-sm font-bold rounded-full w-7 h-7 mx-1.5 align-middle font-serif border border-primary/20"
         />
+        {showTransliteration && zekr.transliteration && (
+          <p
+            lang="en"
+            dir="ltr"
+            className={cn(
+              "whitespace-pre-line text-left text-sm leading-7 text-muted-foreground/80",
+              isDone && "text-muted-foreground/40",
+            )}
+          >
+            {zekr.transliteration}
+          </p>
+        )}
 
         <div className="space-y-4 pt-2 border-t border-white/5">
           <div className="w-full h-1.5 rounded-full overflow-hidden bg-white/10">
@@ -46,9 +70,7 @@ export default function ZekrCard({ zekr, remaining, onDecrement }: Props) {
                 "h-full rounded-full transition-all duration-700 ease-out bg-primary",
                 isDone && "bg-green-500",
               )}
-              style={{
-                width: `${progress}%`,
-              }}
+              style={{ width: `${progress}%` }}
             />
           </div>
 
@@ -65,12 +87,12 @@ export default function ZekrCard({ zekr, remaining, onDecrement }: Props) {
             >
               {isDone ? (
                 <>
-                  <span>{t("completedZekr")}</span>
+                  <span>{t("done")}</span>
                   <Check className="w-4 h-4" />
                 </>
               ) : (
                 <>
-                  <span>{t("countZekr")}</span>
+                  <span>{t("count")}</span>
                   <Star className="w-4 h-4 transition-transform group-hover:rotate-45" />
                 </>
               )}
@@ -93,7 +115,7 @@ export default function ZekrCard({ zekr, remaining, onDecrement }: Props) {
                 </span>
               </div>
               <span className="text-xs uppercase text-muted-foreground/40 font-bold">
-                {t("times")}
+                {common("times")}
               </span>
             </div>
           </div>
@@ -102,3 +124,5 @@ export default function ZekrCard({ zekr, remaining, onDecrement }: Props) {
     </Card>
   );
 }
+
+export default memo(ZekrCard);

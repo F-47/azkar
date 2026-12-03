@@ -1,7 +1,9 @@
 {
-  "version": "1.0.10",
+  "version": "1.0.15",
   "bundle": {
-    "targets": ["msix"],
+    "targets": [
+      "msix"
+    ],
     "windows": {
       "webviewInstallMode": {
         "type": "offlineInstaller"
